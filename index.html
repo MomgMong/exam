@@ -311,26 +311,38 @@ const HS_OPTS=['영재학교','과학고','자사고','국제고 및 외고','�
 const STORE_KEY='examState_v5';
 
 // ⚠️ Apps Script 배포 URL로 교체하세요 (재배포 후 새 URL 복사)
-const SCRIPT_URL='https://script.google.com/macros/s/AKfycbwVdM3ThAteta051dtW0nj3w625fd5I6HxOmCczVLnKXuqFnGV0sxosk6rmte2gsks2NA/exec';
+const SCRIPT_URL='https://script.google.com/macros/s/여기에_배포ID_붙여넣기/exec';
 
 // ── JSONP 통신 헬퍼 (google.script.run 대체) ──
-function callScript(action,params,onSuccess,onFail){
+function callScript(action,params,onSuccess,onFail,_retry){
   const cbName='_sc'+Date.now()+Math.random().toString(36).slice(2);
   const qs=new URLSearchParams({action,callback:cbName});
   Object.entries(params||{}).forEach(([k,v])=>{qs.set(k,typeof v==='object'?JSON.stringify(v):String(v));});
   const script=document.createElement('script');
   let done=false;
+  const TIMEOUT=60000; // 60초 (Apps Script 냉각시작 대비)
   const timer=setTimeout(function(){
     if(done)return;done=true;delete window[cbName];script.remove();
-    if(onFail)onFail({message:'서버 응답 시간 초과. 잠시 후 다시 시도해주세요.'});
-  },30000);
+    // 시험목록/시험설정은 1회 자동 재시도
+    if(!_retry&&(action==='getExamList'||action==='getExamConfig')){
+      console.log('[재시도]',action);
+      callScript(action,params,onSuccess,onFail,true);
+    }else{
+      if(onFail)onFail({message:'서버 응답 시간이 초과됐습니다.\n잠시 후 다시 시도해주세요.'});
+    }
+  },TIMEOUT);
   window[cbName]=function(result){
     if(done)return;done=true;clearTimeout(timer);delete window[cbName];script.remove();
     onSuccess(result);
   };
   script.onerror=function(){
     if(done)return;done=true;clearTimeout(timer);delete window[cbName];script.remove();
-    if(onFail)onFail({message:'서버 연결에 실패했습니다. 잠시 후 다시 시도해주세요.'});
+    if(!_retry&&(action==='getExamList'||action==='getExamConfig')){
+      console.log('[재시도-오류]',action);
+      setTimeout(()=>callScript(action,params,onSuccess,onFail,true),2000);
+    }else{
+      if(onFail)onFail({message:'서버 연결에 실패했습니다. 잠시 후 다시 시도해주세요.'});
+    }
   };
   script.src=SCRIPT_URL+'?'+qs.toString();
   document.head.appendChild(script);
@@ -386,9 +398,9 @@ function sc1Next(){
   errEl.style.display='none';
   studentName=name;studentSchool=school;studentClass=cls;studentTeacher=teacher;
   document.getElementById('sc2Title').textContent=`📋 ${grade} 시험 목록`;
-  document.getElementById('examList').innerHTML='<div class="exam-loading">⏳ 시험 목록 불러오는 중...</div>';
+  document.getElementById('examList').innerHTML='<div class="exam-loading">⏳ 시험 목록 불러오는 중...<br><span style="font-size:11px;color:#9aa0a6">처음 접속 시 최대 1분 소요될 수 있습니다</span></div>';
   showSc('sc2');
-  callScript('getExamList',{grade},renderExamList,function(e){document.getElementById('examList').innerHTML='<div class="exam-empty">❌ 불러오기 실패<br><br>잠시 후 다시 시도해주세요.</div>';});
+  callScript('getExamList',{grade},renderExamList,function(e){document.getElementById('examList').innerHTML='<div class="exam-empty">❌ 불러오기 실패<br><span style="font-size:12px">아래 버튼을 눌러 다시 시도해주세요</span><br><br><button class="btn" style="max-width:200px;margin:0 auto" onclick="sc1Next()">🔄 다시 시도</button></div>';});
 }
 
 function renderExamList(data){
